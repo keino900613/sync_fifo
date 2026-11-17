@@ -74,11 +74,27 @@ module syn_fifo (
     end
 
 
+    //fifo number cnt 
+    always_ff @(posedge io.clk or negedge io.rst) begin 
+        if(!io.rst) begin 
+            r_fifo_number <= '0 ;
+        end
+        else if (io.wr && io.rd && !io.full && !io.empty) begin 
+            r_fifo_number <= r_fifo_number ;
+        end
+        else if (io.wr && !io.rd && !io.full) begin 
+            r_fifo_number <= r_fifo_number + 1'd1  ;
+        end
+        else if(!io.wr && io.rd && !io.empty) begin 
+            r_fifo_number <= r_fifo_number - 1'd1  ;
+        end
+        else begin 
+            r_fifo_number <= r_fifo_number ;
+        end
+    end
 
-
-
-
-
-
+    assign io.dout  = r_data ;
+    assign io.full = (r_fifo_number == DATA_DEPTH) ;
+    assign io.empty = (r_fifo_number == '0) ;
     
 endmodule
