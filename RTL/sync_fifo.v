@@ -24,7 +24,7 @@ Module: syn_fifo
 
 `timescale 1ns/1ps
 
-module syn_fifo #(
+module sync_fifo #(
     parameter DATA_WIDTH = 8,   
     parameter DATA_DEPTH = 64   
 ) (
