@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-module tb_simple_syn_fifo;
+module tb_simple_sync_fifo;
 
     parameter DATA_WIDTH = 8;
     parameter DATA_DEPTH = 8;
@@ -16,7 +16,7 @@ module tb_simple_syn_fifo;
 
     always #5 clk = ~clk;
 
-    syn_fifo #(
+    sync_fifo #(
         .DATA_WIDTH(DATA_WIDTH),
         .DATA_DEPTH(DATA_DEPTH)
     ) dut (
