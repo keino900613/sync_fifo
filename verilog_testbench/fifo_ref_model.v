@@ -13,13 +13,31 @@ module fifo_ref_model #(
     localparam ADDR_WIDTH = (DATA_DEPTH > 1) ? $clog2(DATA_DEPTH) : 1;
 
     reg  [DATA_WIDTH-1:0] ref_mem [0:DATA_DEPTH-1];
-    reg  [ADDR_WIDTH-1:0] ref_wr_ptr;
-    reg  [ADDR_WIDTH-1:0] ref_rd_ptr;
+    reg  [ADDR_WIDTH:0]   ref_wr_ptr;
+    reg  [ADDR_WIDTH:0]   ref_rd_ptr;
     reg  [DATA_WIDTH-1:0] ref_dout;
     reg                   ref_empty;
     reg                   ref_full;
-    integer               ref_fifo_number;
     integer               err_cnt;
+
+    function [ADDR_WIDTH:0] inc_ptr;
+        input [ADDR_WIDTH:0] ptr;
+        begin
+            if ((1 << ADDR_WIDTH) == DATA_DEPTH) begin
+                inc_ptr = ptr + {{ADDR_WIDTH{1'b0}}, 1'b1};
+            end else begin
+                inc_ptr = (ptr + {{ADDR_WIDTH{1'b0}}, 1'b1}) % (2 * DATA_DEPTH);
+            end
+        end
+    endfunction
+
+    task update_flags;
+        begin
+            ref_empty = (ref_wr_ptr == ref_rd_ptr);
+            ref_full  = (ref_wr_ptr[ADDR_WIDTH] != ref_rd_ptr[ADDR_WIDTH]) &&
+                        (ref_wr_ptr[ADDR_WIDTH-1:0] == ref_rd_ptr[ADDR_WIDTH-1:0]);
+        end
+    endtask
 
     task ref_reset;
         integer i;
@@ -27,50 +45,40 @@ module fifo_ref_model #(
             for (i = 0; i < DATA_DEPTH; i = i + 1) begin
                 ref_mem[i] = {DATA_WIDTH{1'b0}};
             end
-            ref_wr_ptr      = {ADDR_WIDTH{1'b0}};
-            ref_rd_ptr      = {ADDR_WIDTH{1'b0}};
-            ref_fifo_number = 0;
-            ref_dout        = {DATA_WIDTH{1'b0}};
-            ref_empty       = 1'b1;
-            ref_full        = 1'b0;
-            err_cnt         = 0;
+            ref_wr_ptr = {(ADDR_WIDTH+1){1'b0}};
+            ref_rd_ptr = {(ADDR_WIDTH+1){1'b0}};
+            ref_dout   = {DATA_WIDTH{1'b0}};
+            err_cnt    = 0;
+            update_flags();
         end
     endtask
 
-    // 1. 更新 Reference Model 狀態（記憶體、讀寫指標、元素數量與預期旗標）
+    // 1. 更新 Reference Model 狀態（記憶體、多 1-bit 讀寫指標與預期旗標）
     task set;
         input                  in_write;
         input                  in_read;
         input [DATA_WIDTH-1:0] in_din;
 
-        reg do_write;
-        reg do_read;
+        reg wr_en;
+        reg rd_en;
         begin
-            do_write = in_write && !ref_full;
-            do_read  = in_read  && !ref_empty;
+            wr_en = in_write && !ref_full;
+            rd_en = in_read  && !ref_empty;
 
             // Read
-            if (do_read) begin
-                ref_dout   = ref_mem[ref_rd_ptr];
-                ref_rd_ptr = (ref_rd_ptr + 1'b1) % DATA_DEPTH;
+            if (rd_en) begin
+                ref_dout   = ref_mem[ref_rd_ptr[ADDR_WIDTH-1:0]];
+                ref_rd_ptr = inc_ptr(ref_rd_ptr);
             end
 
             // Write
-            if (do_write) begin
-                ref_mem[ref_wr_ptr] = in_din;
-                ref_wr_ptr          = (ref_wr_ptr + 1'b1) % DATA_DEPTH;
+            if (wr_en) begin
+                ref_mem[ref_wr_ptr[ADDR_WIDTH-1:0]] = in_din;
+                ref_wr_ptr                            = inc_ptr(ref_wr_ptr);
             end
 
-            // Update ref_fifo_number
-            case ({do_write, do_read})
-                2'b10:   ref_fifo_number = ref_fifo_number + 1;
-                2'b01:   ref_fifo_number = ref_fifo_number - 1;
-                default: ref_fifo_number = ref_fifo_number;
-            endcase
-
-            // Update expected empty and full
-            ref_empty = (ref_fifo_number == 0);
-            ref_full  = (ref_fifo_number == DATA_DEPTH);
+            // Update expected empty and full using extra MSB wrap bit
+            update_flags();
         end
     endtask
 
@@ -101,9 +109,9 @@ module fifo_ref_model #(
     // 3. 印出目前 Reference Model（與 DUT）的 dout、empty、full 狀態
     task print_fifo;
         begin
-            $display("[FIFO PRINT @ %0t] REF: dout=%h, empty=%b, full=%b (cnt=%0d) | DUT: dout=%h, empty=%b, full=%b",
+            $display("[FIFO PRINT @ %0t] REF: dout=%h, empty=%b, full=%b (wr_ptr=%h, rd_ptr=%h) | DUT: dout=%h, empty=%b, full=%b",
                      $time,
-                     ref_dout, ref_empty, ref_full, ref_fifo_number,
+                     ref_dout, ref_empty, ref_full, ref_wr_ptr, ref_rd_ptr,
                      dut_dout, dut_empty, dut_full);
         end
     endtask
@@ -136,10 +144,10 @@ module fifo_ref_model #(
                          $time, ref_full, in_dut_full);
             end
 
-            $display("[FIFO %s @ %0t] REF: dout=%h, empty=%b, full=%b (cnt=%0d) | DUT: dout=%h, empty=%b, full=%b",
+            $display("[FIFO %s @ %0t] REF: dout=%h, empty=%b, full=%b (wr_ptr=%h, rd_ptr=%h) | DUT: dout=%h, empty=%b, full=%b",
                      (mismatch ? "FAIL" : "OK  "),
                      $time,
-                     ref_dout, ref_empty, ref_full, ref_fifo_number,
+                     ref_dout, ref_empty, ref_full, ref_wr_ptr, ref_rd_ptr,
                      in_dut_dout, in_dut_empty, in_dut_full);
         end
     endtask

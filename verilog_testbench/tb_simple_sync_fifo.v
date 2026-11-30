@@ -6,7 +6,7 @@ module tb_simple_sync_fifo;
     parameter DATA_DEPTH = 8;
 
     reg                   clk = 0;
-    reg                   rst;
+    reg                   rst_n;
     reg                   wr;
     reg                   rd;
     reg  [DATA_WIDTH-1:0] din;
@@ -21,7 +21,7 @@ module tb_simple_sync_fifo;
         .DATA_DEPTH(DATA_DEPTH)
     ) dut (
         .clk(clk),
-        .rst(rst),
+        .rst_n(rst_n),
         .wr(wr),
         .rd(rd),
         .din(din),
@@ -47,14 +47,14 @@ module tb_simple_sync_fifo;
         input integer cycles;
         begin
             @(negedge clk);
-            rst <= 1'b0;
+            rst_n <= 1'b0;
             wr  <= 1'b0;
             rd  <= 1'b0;
             din <= {DATA_WIDTH{1'b0}};
             ref_model.ref_reset(); // 同步重置 reference model
 
             repeat (cycles) @(negedge clk);
-            rst <= 1'b1;
+            rst_n <= 1'b1;
         end
     endtask
 
@@ -73,6 +73,7 @@ module tb_simple_sync_fifo;
         input [DATA_WIDTH-1:0] data_in;
         begin
             @(negedge clk);
+
             wr  <= 1'b1;
             rd  <= 1'b0;
             din <= data_in;
@@ -82,6 +83,7 @@ module tb_simple_sync_fifo;
     task read_data;
         begin
             @(negedge clk);
+
             wr <= 1'b0;
             rd <= 1'b1;
         end
@@ -91,6 +93,7 @@ module tb_simple_sync_fifo;
         input [DATA_WIDTH-1:0] data_in;
         begin
             @(negedge clk);
+
             wr  <= 1'b1;
             rd  <= 1'b1;
             din <= data_in;
@@ -133,7 +136,7 @@ module tb_simple_sync_fifo;
 
     // 2. 獨立比對迴圈：在每個 posedge clk 之後，先 set 再 check
     always @(posedge clk) begin
-        if (rst === 1'b1) begin
+        if (rst_n === 1'b1) begin
             #1; // 等待 DUT 非阻塞賦值更新完成
             ref_model.set(wr, rd, din);
             ref_model.check(dout, empty, full);
@@ -143,7 +146,7 @@ module tb_simple_sync_fifo;
 
     initial begin
         // 初始化控制訊號，避免 reset 前出現 x
-        rst = 1'b1;
+        rst_n = 1'b1;
         wr  = 1'b0;
         rd  = 1'b0;
         din = {DATA_WIDTH{1'b0}};
@@ -178,8 +181,8 @@ module tb_simple_sync_fifo;
     end
 
     // initial begin
-    //     $monitor("t=%0t ns | rst=%b wr=%b rd=%b din=0x%0h dout=0x%0h full=%b empty=%b count=%0d",
-    //              $time, rst, wr, rd, din, dout, full, empty, dut.fifo_number);
+    //     $monitor("t=%0t ns | rst_n=%b wr=%b rd=%b din=0x%0h dout=0x%0h full=%b empty=%b count=%0d",
+    //              $time, rst_n, wr, rd, din, dout, full, empty, dut.fifo_number);
     // end
 
 endmodule
