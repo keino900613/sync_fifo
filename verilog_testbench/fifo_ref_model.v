@@ -53,7 +53,7 @@ module fifo_ref_model #(
         end
     endtask
 
-    // 1. 更新 Reference Model 狀態（記憶體、多 1-bit 讀寫指標與預期旗標）
+    // 1. 更新 Reference Model 狀態（支援 full 時同時讀寫、empty 時同時讀寫 bypass）
     task set;
         input                  in_write;
         input                  in_read;
@@ -62,12 +62,15 @@ module fifo_ref_model #(
         reg wr_en;
         reg rd_en;
         begin
-            wr_en = in_write && !ref_full;
-            rd_en = in_read  && !ref_empty;
+            wr_en = in_write && (!ref_full  || in_read);
+            rd_en = in_read  && (!ref_empty || in_write);
 
             // Read
             if (rd_en) begin
-                ref_dout   = ref_mem[ref_rd_ptr[ADDR_WIDTH-1:0]];
+                if (ref_empty && wr_en)
+                    ref_dout = in_din;
+                else
+                    ref_dout = ref_mem[ref_rd_ptr[ADDR_WIDTH-1:0]];
                 ref_rd_ptr = inc_ptr(ref_rd_ptr);
             end
 

@@ -164,6 +164,8 @@ module tb_simple_sync_fifo;
         // 讓最後一筆 write_data 經過一個 posedge clk 被採樣
         idle_cycles(1);
 
+        write_read_burst(DATA_DEPTH+2 , 8'h50) ;
+
         // RR
         $display("[%0t] Read Mode******************", $time);
         read_burst(DATA_DEPTH + 2);
