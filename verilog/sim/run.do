@@ -10,9 +10,9 @@ vmap work work
 
 # 編譯 RTL 與 Testbench
 vlog -work work +acc \
-    ../RTL/sync_fifo.v \
-    ../verilog_testbench/tb_simple_sync_fifo.v \
-    ../verilog_testbench/fifo_ref_model.v
+    ../../RTL/sync_fifo.v \
+    ../testbench/tb_simple_sync_fifo.v \
+    ../testbench/fifo_ref_model.v
 
 # 啟動模擬（-voptargs=+acc 保留訊號方便看波形）
 vsim -voptargs=+acc work.tb_simple_sync_fifo
