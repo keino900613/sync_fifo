@@ -33,14 +33,7 @@ module tb_simple_sync_fifo;
     fifo_ref_model #(
         .DATA_WIDTH(DATA_WIDTH),
         .DATA_DEPTH(DATA_DEPTH)
-    ) ref_model (
-        .write(wr),
-        .read(rd),
-        .din(din),
-        .dut_dout(dout),
-        .dut_empty(empty),
-        .dut_full(full)
-    );
+    ) ref_model ();
 
     // Watchdog 逾時保護，避免迴圈異常卡死
     initial begin
@@ -49,46 +42,48 @@ module tb_simple_sync_fifo;
         $finish;
     end
 
-    task reset_dut;
-        input integer cycles;
-        begin
-            @(negedge clk);
-            rst_n <= 1'b0;
-            wr    <= 1'b0;
-            rd    <= 1'b0;
-            din   <= {DATA_WIDTH{1'b0}};
-            ref_model.ref_reset();
+    // 在每個 posedge clk 之後比對：rst_n==0 檢查 reset 狀態，rst_n==1 走正常 set/check
+    always @(posedge clk) begin
+        #1; // 等待 DUT 非阻塞賦值更新完成
 
-
-            #1;
-            ref_model.check_reset_state;
-
-            repeat (cycles) @(negedge clk);
-            rst_n <= 1'b1;
+        if (rst_n === 1'b0) begin
+            ref_model.check_reset_state(rst_n, dout, empty, full);
         end
-    endtask
+        else if (rst_n === 1'b1) begin
+            ref_model.set(rst_n, wr, rd, din);
+            ref_model.check(dout, empty, full);
+            ref_model.print_fifo(dout, empty, full);
+        end
+    end
 
-    // 在隨機延遲下觸發非同步 reset
-    task async_reset_random_edge;
+    // 泛用非同步 Reset：delay 設 (0, 0) 即立刻觸發；設 (min, max) 則隨機延遲後觸發
+    task async_reset;
         input integer min_delay;
         input integer max_delay;
-        input integer hold_cycles;
+        input integer hold_time;
         integer rand_delay;
         begin
-            rand_delay = $urandom_range(min_delay, max_delay);
-            #(rand_delay);
+            if (max_delay > 0) begin
+                rand_delay = $urandom_range(min_delay, max_delay);
+                #(rand_delay);
+            end
+            else if (min_delay > 0) begin
+                #(min_delay);
+            end
 
-            rst_n <= 1'b0;
-            wr    <= 1'b0;
-            rd    <= 1'b0;
-            din   <= {DATA_WIDTH{1'b0}};
-            ref_model.ref_reset();
+            rst_n = 1'b0;
+            wr    = 1'b0;
+            rd    = 1'b0;
+            din   = {DATA_WIDTH{1'b0}};
 
+            // 等待 DUT 非同步 reset 的非阻塞賦值更新完成，同步並檢查 reset 狀態
             #1;
-            ref_model.check_reset_state;
+            ref_model.ref_reset();
+            ref_model.check_reset_state(rst_n, dout, empty, full);
 
-            repeat (hold_cycles) @(negedge clk);
-            rst_n <= 1'b1;
+            if (hold_time > 1)
+                #(hold_time - 1);
+            rst_n = 1'b1;
         end
     endtask
 
@@ -191,29 +186,14 @@ module tb_simple_sync_fifo;
 
     localparam [DATA_WIDTH-1:0] BASE_NUM = 8'h01;
 
-    // 在每個 posedge clk 之後比對：rst_n==0 檢查 reset 狀態，rst_n==1 走正常 set/check
-    always @(posedge clk) begin
-        #1; // 等待 DUT 非阻塞賦值更新完成
-
-        if (rst_n === 1'b0) begin
-            ref_model.check_reset_state;
-        end
-        else if (rst_n === 1'b1) begin
-            ref_model.set(wr, rd, din);
-            ref_model.check(dout, empty, full);
-            ref_model.print_fifo();
-        end
-    end
-
     initial begin
-        // 初始化控制訊號
-        rst_n = 1'b0;
-        wr    = 1'b0;
-        rd    = 1'b0;
-        din   = {DATA_WIDTH{1'b0}};
+        // 初始化控制訊號（不預設 rst_n = 1'b0）
+        wr  = 1'b0;
+        rd  = 1'b0;
+        din = {DATA_WIDTH{1'b0}};
 
-        // 1. 初始 Reset + Idle
-        reset_dut(2);
+        // 1. 初始非同步 Reset（立刻拉低並維持 25ns）+ Idle
+        async_reset(0, 0, 27);
         idle_cycles(2);
 
         // 2. 空載 Underflow 測試（empty=1 時讀）
@@ -231,9 +211,9 @@ module tb_simple_sync_fifo;
         write_read_burst(3, 8'h20);
         idle_cycles(1);
 
-        // 5. 寫入中/滿載中打入隨機相位非同步 Reset
+        // 5. 寫入中/滿載中打入隨機相位非同步 Reset（維持 17ns）
         $display("[%0t] TC4: Async Reset (Random Edge)******************", $time);
-        async_reset_random_edge(1, 13, 2);
+        async_reset(1, 13, 17);
         idle_cycles(1);
 
         // 6. 空狀態下同時讀寫 Bypass 測試（wr=1, rd=1 when empty=1）
@@ -254,6 +234,8 @@ module tb_simple_sync_fifo;
 
         // 9. 寫一筆讀一筆（Write -> Read）
         $display("[%0t] TC8: Write then Read******************", $time);
+        write_then_read_burst(4, 8'hA0);
+        async_reset(1, 13, 17);
         write_then_read_burst(4, 8'hA0);
         idle_cycles(1);
 
