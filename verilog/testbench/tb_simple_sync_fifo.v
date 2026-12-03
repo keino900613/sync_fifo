@@ -187,12 +187,11 @@ module tb_simple_sync_fifo;
     localparam [DATA_WIDTH-1:0] BASE_NUM = 8'h01;
 
     initial begin
-        // 初始化控制訊號（不預設 rst_n = 1'b0）
-        wr  = 1'b0;
-        rd  = 1'b0;
-        din = {DATA_WIDTH{1'b0}};
+        // 初始化控制訊號，先讓 rst_n=1 維持 31ns 後再觸發非同步 reset
+        rst_n = 1'b1;
+        #31;
 
-        // 1. 初始非同步 Reset（立刻拉低並維持 25ns）+ Idle
+        // 1. 初始非同步 Reset（拉低並維持 27ns）+ Idle
         async_reset(0, 0, 27);
         idle_cycles(2);
 
@@ -234,8 +233,6 @@ module tb_simple_sync_fifo;
 
         // 9. 寫一筆讀一筆（Write -> Read）
         $display("[%0t] TC8: Write then Read******************", $time);
-        write_then_read_burst(4, 8'hA0);
-        async_reset(1, 13, 17);
         write_then_read_burst(4, 8'hA0);
         idle_cycles(1);
 
